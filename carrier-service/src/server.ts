@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import express from "express";
-import { calculateRates, type RateRequest } from "./rates.js";
+import { calculateRates, describePricing, type RateRequest } from "./rates.js";
 
 const PORT = Number(process.env.PORT ?? 3000);
 const CALLBACK_SECRET = process.env.CALLBACK_SECRET ?? "";
@@ -9,7 +9,7 @@ const SHOP_DOMAIN = (process.env.SHOP_DOMAIN ?? "").toLowerCase();
 if (!CALLBACK_SECRET) {
   console.warn(
     "[startup] CALLBACK_SECRET is not set — the rates endpoint will reject every request. " +
-      "Set it in the Vercel project's environment variables (and use the same value when running register-carrier).",
+      "Set it in the hosting environment variables (Render today) and use the same value when running register-carrier.",
   );
 }
 
@@ -52,8 +52,9 @@ app.post("/carrier-service/rates/:secret", (req, res) => {
 
     const { rates, diagnostics } = calculateRates(rateRequest);
     console.log(
-      `[rates] country=${diagnostics.country} zone=${diagnostics.zone} ` +
-        `totalKg=${diagnostics.totalKg.toFixed(3)} perKg=€${diagnostics.perKg.toFixed(2)} ` +
+      `[rates] country=${diagnostics.country} province=${diagnostics.province} ` +
+        `zone=${diagnostics.zone} pieces=${diagnostics.pieces} ` +
+        `totalKg=${diagnostics.totalKg.toFixed(3)} rate=${describePricing(diagnostics.pricing)} ` +
         `price=€${(diagnostics.priceCents / 100).toFixed(2)}` +
         (diagnostics.warnings.length ? ` WARNINGS: ${diagnostics.warnings.join(" | ")}` : ""),
     );

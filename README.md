@@ -1,30 +1,44 @@
-# ibBan — B2B-only Weight-Based Shipping
+# ibBan — B2B-only Shipping Rates
 
-B2B (company) buyers on **ibban.com** get a true per-kg shipping rate; DTC buyers keep the
-existing native flat rates, completely untouched.
+B2B (company) buyers on **ibban.com** get their own shipping rate; DTC buyers keep the
+existing native rates, completely untouched.
+
+**B2B rates (since Dec 2026):**
+
+| Destination | Rate |
+|---|---|
+| Spain mainland | €1.00 / kg (total cart weight, true per-kg: 1.3 kg → €1.30) |
+| Spain islands — Canary (Las Palmas `GC`, Santa Cruz de Tenerife `TF`), Balearic (`PM`), Ceuta (`CE`), Melilla (`ML`) | €10.00 / piece |
+| Europe — EU except Spain, plus non-EU Europe (Switzerland, Norway, Andorra, Gibraltar, Balkans, …) | €4.00 / piece |
+| UK (incl. Jersey, Guernsey, Isle of Man) | €6.00 / piece |
+| Middle East (UAE, Saudi Arabia, Qatar, Kuwait, Bahrain, Oman, Israel, Jordan, Lebanon, …) | €10.00 / piece |
+| USA | €10.00 / piece |
+| Rest of the world (Canada, Australia, Asia, Africa, Latin America, Turkey, Egypt, …) | €4.00 / kg |
+
+"Per piece" = total quantity of items in the cart that need shipping; weight is ignored.
+Spanish islands are recognised by the rate request's `destination.province` code (postal
+code prefix 35/38/07/51/52 only as a fallback when no province is sent).
 
 | Setting | Value |
 |---|---|
-| Spain (ES) | €1.00 / kg |
-| All other countries | €4.00 / kg |
-| Basis | total cart weight, true per-kg (1.3 kg → €5.20) |
-| Currency | EUR |
+| Currency | EUR (Shopify converts at checkout) |
 | Applies to | B2B (company) buyers only |
 | DTC keeps | all native rates of the General profile, whatever they are called |
-| Per-kg rate title at checkout | **B2B Weight Shipping** |
-| Shopify app | installed on ibban.com as **ibBan B2B Shipping New** (by Ibban.com); repo config was created as GN B2B Shipping — run `shopify app config link` against the installed app |
-| Hosting | carrier service on **Vercel** (zero-config Express, Fluid compute) |
+| Rate title at checkout | **B2B Weight Shipping** (also for per-piece zones — the delivery Function matches this title; don't change it) |
+| Shopify app | installed on ibban.com as **ibBan B2B Shipping New** (Ibban.com org, config `shopify.app.ibban.toml`) |
+| Hosting | carrier service on **Render** (`ibban-b2b-shipping.onrender.com`) |
 
 All business rules live in **one file**: [`carrier-service/src/config.ts`](carrier-service/src/config.ts).
-Adding a zone later = appending `{ name, countries: ["XX"], perKg: 2.5 }` to `zones`.
+Adding a zone = adding `{ name, countries: ["XX"], pricing: { type: "perPiece", eur: 5 } }`
+(or `type: "perKg"`) to `zones`; zones are checked top to bottom, first match wins.
 
 ## How it works
 
 ```
                 ┌──────────────────────────────────────────────┐
  Checkout ─────▶│ Shopify                                       │
-                │ 1) Carrier Service callback ──────────────────┼─▶ Vercel app (Component A)
-                │    "B2B Weight Shipping" = €/kg × cart weight │◀─ rate JSON (cents, EUR)
+                │ 1) Carrier Service callback ──────────────────┼─▶ Render app (Component A)
+                │    "B2B Weight Shipping" = €/kg or €/piece    │◀─ rate JSON (cents, EUR)
                 │ 2) Delivery Customization Function (Comp. B): │
                 │    B2B buyer → hide every non-per-kg option   │
                 │    DTC buyer → hide the per-kg rate           │
@@ -245,15 +259,18 @@ Fix weights in admin (include packaging weight) before going live.
 - [ ] **B2B checkout** (company login): only "B2B Weight Shipping". Native rates hidden,
       including FREE delivery on orders above the free-shipping threshold.
 - [ ] Spain B2B, 2 kg → **€2.00**
-- [ ] Spain B2B, 1.3 kg → **€1.30**
-- [ ] Non-ES B2B, 2 kg → **€8.00**
-- [ ] Non-ES B2B, 1.3 kg → **€5.20** (true per-kg, no bracket rounding)
+- [ ] Spain mainland B2B, 1.3 kg → **€1.30**
+- [ ] Las Palmas / Tenerife / Baleares / Ceuta / Melilla B2B, 3 pieces → **€30.00**
+- [ ] Germany (or any Europe) B2B, 3 pieces → **€12.00**
+- [ ] UK B2B, 12 pieces → **€72.00**
+- [ ] UAE / USA B2B, 2 pieces → **€20.00**
+- [ ] Canada (rest of world) B2B, 1.3 kg → **€5.20**
 - [ ] Rate updates when cart quantity/weight changes
 
 ## Changing prices / zones / titles later
 
-1. Edit `carrier-service/src/config.ts` (zones, perKg, minimumCharge…) → push to GitHub →
-   Vercel auto-deploys. Done — no re-registration needed.
+1. Edit `carrier-service/src/config.ts` (zones, pricing, minimumCharge…) → push to GitHub →
+   Render auto-deploys. Done — no re-registration and no function deploy needed.
 2. **Renaming or adding native rates** in Shopify admin needs **no code change** — the
    Function hides every non-carrier option for B2B buyers, whatever it is called. Only
    remember to add the carrier to any **new zone** (see step 5).
@@ -266,8 +283,9 @@ Fix weights in admin (include packaging weight) before going live.
 
 ## Operations notes
 
-- **Logs:** every rate request logs one line (Vercel → project → Logs): destination
-  country, zone, total kg, €/kg, final price, and warnings (e.g. zero cart weight).
+- **Logs:** every rate request logs one line (Render → service → Logs, search `rates`):
+  country, province, zone, pieces, total kg, the rate used (€/kg or €/piece), final price,
+  and warnings (e.g. zero cart weight).
 - **Uptime:** point a monitor (UptimeRobot etc.) at `GET /health`. If the app is down or
   slower than ~10 s, Shopify shows no per-kg rate and B2B buyers may see no shipping options.
 - **Security:** the callback path embeds `CALLBACK_SECRET` (carrier callbacks aren't
